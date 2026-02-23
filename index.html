@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Voice Photo Editor Concept</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .glow { box-shadow: 0 0 15px rgba(59, 130, 246, 0.5); }
+        .recording { animation: pulse 1.5s infinite; background-color: #ef4444 !important; }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white min-h-screen flex flex-col items-center p-8">
+
+    <header class="mb-10 text-center">
+        <h1 class="text-4xl font-extrabold mb-2 bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">
+            AI Voice Image Editor
+        </h1>
+        <p class="text-slate-400">사진을 찍고 음성으로 "구름 추가", "사람 삭제"라고 말해보세요.</p>
+    </header>
+
+    <main class="w-full max-w-2xl bg-slate-800 rounded-3xl p-6 shadow-2xl border border-slate-700">
+        
+        <div id="dropZone" class="relative w-full aspect-video bg-slate-900 rounded-2xl border-2 border-dashed border-slate-600 flex items-center justify-center overflow-hidden mb-6">
+            <input type="file" id="fileInput" class="hidden" accept="image/*">
+            <div id="placeholder" class="text-center cursor-pointer" onclick="document.getElementById('fileInput').click()">
+                <svg class="w-16 h-16 mx-auto mb-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                <p class="text-slate-400">클릭하여 사진을 업로드하거나 찍으세요</p>
+            </div>
+            <img id="previewImage" class="hidden w-full h-full object-cover">
+            
+            <div id="aiStatus" class="hidden absolute inset-0 bg-black/60 flex items-center justify-center backdrop-blur-sm">
+                <div class="text-center">
+                    <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+                    <p id="statusMessage" class="font-medium text-lg">AI가 분석 중...</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col items-center gap-4">
+            <button id="micBtn" class="w-20 h-20 bg-blue-600 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 glow">
+                <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"></path></svg>
+            </button>
+            <div class="text-center h-8">
+                <p id="transcript" class="italic text-blue-300 font-light text-lg"></p>
+            </div>
+        </div>
+
+    </main>
+
+    <div class="mt-8 w-full max-w-2xl">
+        <h3 class="text-slate-500 uppercase tracking-widest text-xs font-bold mb-4">작업 내역</h3>
+        <ul id="logList" class="space-y-2">
+            <li class="bg-slate-800/50 p-3 rounded-lg border border-slate-700 text-sm text-slate-400">시스템 준비 완료. 사진을 먼저 업로드해 주세요.</li>
+        </ul>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const previewImage = document.getElementById('previewImage');
+        const placeholder = document.getElementById('placeholder');
+        const micBtn = document.getElementById('micBtn');
+        const transcriptDisplay = document.getElementById('transcript');
+        const aiStatus = document.getElementById('aiStatus');
+        const statusMessage = document.getElementById('statusMessage');
+        const logList = document.getElementById('logList');
+
+        // 1. 이미지 미리보기 기능
+        fileInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    previewImage.src = event.target.result;
+                    previewImage.classList.remove('hidden');
+                    placeholder.classList.add('hidden');
+                    addLog("사진이 업로드되었습니다.");
+                }
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // 2. 음성 인식 기능 (Web Speech API)
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'ko-KR';
+            recognition.interimResults = false;
+
+            micBtn.addEventListener('click', () => {
+                recognition.start();
+                micBtn.classList.add('recording');
+                transcriptDisplay.innerText = "듣고 있습니다...";
+            });
+
+            recognition.onresult = (event) => {
+                const text = event.results[0][0].transcript;
+                transcriptDisplay.innerText = `"${text}"`;
+                processCommand(text);
+            };
+
+            recognition.onend = () => {
+                micBtn.classList.remove('recording');
+            };
+        } else {
+            alert("이 브라우저는 음성 인식을 지원하지 않습니다. 크롬을 사용해 주세요.");
+        }
+
+        // 3. 명령 처리 시뮬레이션
+        function processCommand(command) {
+            if (!previewImage.src) {
+                alert("사진을 먼저 업로드해 주세요!");
+                return;
+            }
+
+            aiStatus.classList.remove('hidden');
+            
+            // 시뮬레이션 로직
+            if (command.includes("삭제") || command.includes("지워")) {
+                statusMessage.innerText = "개체를 식별하여 제거 중...";
+            } else if (command.includes("추가") || command.includes("그려")) {
+                statusMessage.innerText = "새로운 요소를 생성 중...";
+            } else {
+                statusMessage.innerText = "이미지 분석 및 수정 중...";
+            }
+
+            // 2.5초 후 완료 시뮬레이션
+            setTimeout(() => {
+                aiStatus.classList.add('hidden');
+                addLog(`완료: [${command}] 명령이 적용되었습니다.`);
+                // 실제 서비스라면 여기서 API 호출 후 이미지를 교체합니다.
+                previewImage.style.filter = "brightness(1.1) contrast(1.05)"; 
+                setTimeout(() => previewImage.style.filter = "none", 500);
+            }, 2500);
+        }
+
+        function addLog(msg) {
+            const li = document.createElement('li');
+            li.className = "bg-slate-800/50 p-3 rounded-lg border border-slate-700 text-sm text-blue-200 animate-pulse";
+            li.innerText = `> ${msg}`;
+            logList.prepend(li);
+        }
+    </script>
+</body>
+</html>
